@@ -7,8 +7,9 @@ import { ServiceCard } from '@/components/ServiceCard';
 import { GoogleReviewButton } from '@/components/GoogleReviewButton';
 import { getService, formatPrice } from '@/lib/services';
 
-// Beta deployment only: the text button opens the online booking page.
-const BOOKING_BETA = process.env.NEXT_PUBLIC_BOOKING_BETA === '1';
+// Builds with a booking API (the beta preview and the live site) link to the
+// online booking page; other builds keep the text button.
+const BOOKING_ON = Boolean(process.env.NEXT_PUBLIC_BOOKING_API);
 
 
 export default function Home() {
@@ -32,7 +33,7 @@ export default function Home() {
               View Services
               <ArrowRight className="w-5 h-5" />
             </Link>
-            {BOOKING_BETA ? (
+            {BOOKING_ON ? (
               <Link href="/book" className="w-full h-14 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 active:scale-[0.98] transition-all text-text-main dark:text-white rounded-xl font-bold text-base flex items-center justify-center gap-2">
                 <CalendarCheck className="w-5 h-5 text-primary" />
                 Book Online

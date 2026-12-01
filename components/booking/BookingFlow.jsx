@@ -41,11 +41,12 @@ import {
 const STEPS = ["address", "service", "day", "time", "details", "confirm"];
 // Each bookable service: its entry in the site's price list (lib/services) and
 // which devices it is for. Liquid metal is PS5 only; stick drift is controllers only.
+// The list shows them in this order (see the labels in lib/booking/i18n.js).
 const SERVICES = {
   hdmi: { priceId: "hdmi-port", devices: "console" },
+  deep_clean_liquid_metal: { priceId: "deep-clean-liquid-metal", devices: "ps5" },
   hdmi_liquid_metal: { priceId: "hdmi-liquid-metal", devices: "ps5" },
   deep_clean: { priceId: "deep-clean", devices: "console" },
-  deep_clean_liquid_metal: { priceId: "deep-clean-liquid-metal", devices: "ps5" },
   stick_drift: { priceId: "stick-drift", devices: "controller" },
   fan_connector: { priceId: "fan-connector", devices: "console" },
   other: { priceId: null, devices: "console", describe: true },
@@ -57,6 +58,8 @@ const DEVICE_IDS = {
   controller: ["dualsense", "dualshock4", "xbox_controller", "other_controller"],
 };
 const JOB_MINUTES = 60;
+// How long after the address list opens (or changes) a tap on it is ignored.
+const SUGGESTION_TAP_GRACE_MS = 600;
 const IS_BETA = process.env.NEXT_PUBLIC_BOOKING_BETA === "1";
 
 function priceEntry(id) {
@@ -188,7 +191,7 @@ function priceText(t, service) {
 }
 
 function SummaryCard({ t, lang, area, service, consoleId, issue, start, onEdit }) {
-  const what = service ? `${t.services[service].label} · ${deviceLabel(t, consoleId)}${SERVICES[service]?.describe && issue.trim() ? `\n"${issue.trim()}"` : ""}` : "";
+  const what = service ? `${t.services[service].name} · ${deviceLabel(t, consoleId)}${SERVICES[service]?.describe && issue.trim() ? `\n"${issue.trim()}"` : ""}` : "";
   const price = priceText(t, service);
   const rows = [
     start && [t.when, `${longDayText(start, lang)}, ${windowText(start, endOf(start), t)}`, "time"],
@@ -231,6 +234,13 @@ export default function BookingFlow() {
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [activeOption, setActiveOption] = useState(-1);
   const [area, setArea] = useState(null);
+  // { zip, city } of an address we don't serve, for the "not in this area" screen.
+  const [outside, setOutside] = useState(null);
+  // Customer confirmation emails (with the cancel link) are switched on.
+  const [emailLive, setEmailLive] = useState(false);
+  // Automatic texts are switched on (until then the "text me" box is hidden,
+  // so nobody is promised a text that never comes).
+  const [textsLive, setTextsLive] = useState(false);
   const [service, setService] = useState("");
   const [consoleId, setConsoleId] = useState("");
   const [issue, setIssue] = useState("");
@@ -283,6 +293,8 @@ export default function BookingFlow() {
       .status()
       .then((status) => {
         if (!status.enabled) setStep((current) => (current === "address" ? "disabled" : current));
+        setEmailLive(status.modes?.customerEmail === "resend");
+        setTextsLive(Boolean(status.modes?.sms) && !["log", "off"].includes(status.modes.sms));
       })
       .catch(() => {});
   }, []);
@@ -414,8 +426,12 @@ export default function BookingFlow() {
         setArea({ areaToken: answer.areaToken, address: answer.address });
         track("area_inside");
         go("service");
+      } else if (answer.reason === "address_not_found") {
+        track("area_not_found");
+        setNotice({ tone: "error", text: t.addressNotFound });
       } else {
-        track("area_outside", { reason: answer.reason });
+        track("area_outside", { reason: answer.reason, zip: answer.zip || "" });
+        setOutside({ zip: answer.zip || "", city: answer.city || "" });
         go("outside");
       }
     } catch (error) {
@@ -446,14 +462,26 @@ export default function BookingFlow() {
     return () => clearTimeout(handle);
   }, [addressText, step]);
 
+  // When the Census finds the address as typed, it is the only suggestion: the
+  // street names beside it are other streets with the same house number, and a
+  // tap on one of them books the wrong place.
   const options = useMemo(
-    () => [
-      ...(suggestions.exact ? [{ kind: "exact", item: suggestions.exact }] : []),
-      ...suggestions.streets.map((item) => ({ kind: "street", item })),
-    ],
+    () =>
+      suggestions.exact
+        ? [{ kind: "exact", item: suggestions.exact }]
+        : suggestions.streets.map((item) => ({ kind: "street", item })),
     [suggestions]
   );
   useEffect(() => setActiveOption(-1), [options]);
+
+  // Suggestions arrive a second or two after typing, and the list opens over
+  // the Check button. A tap that lands just as the list opens or changes was
+  // aimed at what was there before, so it is ignored.
+  const listShown = suggestOpen && !busy && options.length > 0;
+  const listShownAt = useRef(0);
+  useEffect(() => {
+    if (listShown) listShownAt.current = Date.now();
+  }, [listShown, options]);
 
   function pickOption(option) {
     if (option.kind === "exact") pickExact(option.item);
@@ -501,11 +529,25 @@ export default function BookingFlow() {
     });
   }
 
+  // From the out-of-area screen: an empty address box, ready to type in.
+  function tryAnotherAddress() {
+    pickedText.current = "";
+    setAddressText("");
+    suggestRound.current += 1;
+    setSuggestions({ exact: null, streets: [] });
+    setNotice(null);
+    go("address");
+    requestAnimationFrame(() => addressInput.current?.focus());
+  }
+
   function chooseService(id) {
     setService(id);
     if (!DEVICE_IDS[SERVICES[id].devices].includes(consoleId)) setConsoleId("");
     requestAnimationFrame(() => deviceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
+
+  // What the service step still needs before Continue works, said under it.
+  const serviceMissing = !service ? "service" : !consoleId ? "device" : SERVICES[service].describe && issue.trim().length < 3 ? "issue" : "";
 
   // Service picked: back to confirm when editing a booking in progress (the
   // service does not change which times fit), otherwise on to the days.
@@ -600,14 +642,14 @@ export default function BookingFlow() {
           console: consoleId,
           issue: SERVICES[service]?.describe ? issue.trim() : "",
           notes: form.notes.trim(),
-          smsConsent: form.smsConsent,
+          smsConsent: textsLive && form.smsConsent,
           turnstileToken: token,
           language: lang,
           utm: readLead(),
         },
         idempotencyKey
       );
-      setResult({ ...booked, smsConsent: form.smsConsent });
+      setResult({ ...booked, smsConsent: textsLive && form.smsConsent });
       setHold(null);
       track("booking_confirmed", { service, console: consoleId });
       go("done", { replace: true });
@@ -669,9 +711,9 @@ export default function BookingFlow() {
     ? {
         start: result.start,
         end: result.end,
-        title: `We-Fix-Consoles: ${result.service}`,
+        title: `We-Fix-Consoles: ${t.services[service]?.name || result.service}`,
         address: result.address,
-        details: `${result.console} - ${result.service}. ${t.questions} ${BUSINESS_PHONE_PRETTY}. ${t.bookingId} ${result.bookingId}`,
+        details: `${deviceLabel(t, consoleId) || result.console} - ${t.services[service]?.name || result.service}. ${t.questions} ${BUSINESS_PHONE_PRETTY}. ${t.bookingId} ${result.bookingId}`,
         uid: result.bookingId,
       }
     : null;
@@ -779,7 +821,7 @@ export default function BookingFlow() {
                     autoCorrect="off"
                     spellCheck={false}
                     role="combobox"
-                    aria-expanded={suggestOpen && Boolean(suggestions.exact || suggestions.streets.length)}
+                    aria-expanded={listShown}
                     aria-controls="address-suggestions"
                     aria-autocomplete="list"
                     aria-activedescendant={activeOption >= 0 ? `address-option-${activeOption}` : undefined}
@@ -797,7 +839,7 @@ export default function BookingFlow() {
                     onBlur={() => setTimeout(() => setSuggestOpen(false), 150)}
                     aria-describedby="address-hint"
                   />
-                  {suggestOpen && !busy && options.length > 0 && (
+                  {listShown && (
                     <ul id="address-suggestions" role="listbox" className="absolute z-30 left-0 right-0 mt-1 max-h-80 overflow-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl p-1">
                       {options.map((option, index) => {
                         const exact = option.kind === "exact";
@@ -809,7 +851,10 @@ export default function BookingFlow() {
                               tabIndex={-1}
                               onPointerDown={(event) => event.preventDefault()}
                               onMouseEnter={() => setActiveOption(index)}
-                              onClick={() => pickOption(option)}
+                              onClick={() => {
+                                if (Date.now() - listShownAt.current < SUGGESTION_TAP_GRACE_MS) return;
+                                pickOption(option);
+                              }}
                               className={`w-full text-left rounded-lg px-3 py-3 flex items-start gap-2.5 ${active ? "bg-slate-100 dark:bg-slate-700" : "hover:bg-slate-50 dark:hover:bg-slate-700"}`}
                             >
                               {exact ? <BadgeCheck className="w-5 h-5 mt-0.5 text-primary shrink-0" /> : <MapPin className="w-5 h-5 mt-0.5 text-slate-400 shrink-0" />}
@@ -855,11 +900,12 @@ export default function BookingFlow() {
               <MapPin className="w-8 h-8" />
             </div>
             <h1 className="text-2xl font-extrabold text-text-main dark:text-white mb-2">{t.outsideTitle}</h1>
-            <p className="text-text-muted dark:text-slate-400 mb-8">{t.outsideSub}</p>
-            <CallTextButtons t={t} />
-            <button type="button" onClick={() => go("address")} className="mt-6 text-primary font-semibold">
-              {t.tryAnother}
-            </button>
+            <p className="text-text-muted dark:text-slate-400 mb-8">{t.outsideWhere(outside?.zip, outside?.city)}</p>
+            <PrimaryButton onClick={tryAnotherAddress}>{t.tryAnother}</PrimaryButton>
+            <a href={SMS_LINK} className="mt-6 inline-flex items-center gap-2 text-primary font-semibold">
+              <MessageSquare className="w-4 h-4" />
+              {t.outsideQuestions}
+            </a>
           </section>
         )}
 
@@ -875,13 +921,15 @@ export default function BookingFlow() {
                   </button>
                 </div>
               )}
-              <h1 className="text-2xl font-extrabold text-text-main dark:text-white mb-4">{t.serviceTitle}</h1>
-              <div className="space-y-2.5">
+              <h1 className="text-2xl font-extrabold text-text-main dark:text-white">{t.serviceTitle}</h1>
+              <p className="text-sm text-text-muted dark:text-slate-400 mt-1 mb-4">{t.serviceHint}</p>
+              {/* Every row is as tall as the tallest card, so all cards are one size. */}
+              <div className="grid auto-rows-fr gap-2.5">
                 {SERVICE_IDS.map((id) => {
                   const Icon = serviceIcon(id);
                   const price = servicePrice(id);
                   return (
-                    <Choice key={id} selected={service === id} onClick={() => chooseService(id)} className="w-full p-4 flex items-center gap-3">
+                    <Choice key={id} selected={service === id} onClick={() => chooseService(id)} className="w-full h-full p-4 flex items-center gap-3">
                       <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
                         <Icon className="w-5 h-5" />
                       </div>
@@ -932,9 +980,14 @@ export default function BookingFlow() {
               </Field>
             )}
 
-            <PrimaryButton disabled={!service || !consoleId || (SERVICES[service]?.describe && issue.trim().length < 3)} onClick={continueFromService}>
-              {returnToConfirm.current && hold ? t.saveChanges : t.continue}
-            </PrimaryButton>
+            <div className="space-y-2">
+              <p className="min-h-5 text-center text-sm text-text-muted dark:text-slate-400" aria-live="polite">
+                {serviceMissing === "device" ? t.continueNeeds.device[SERVICES[service].devices] : serviceMissing ? t.continueNeeds[serviceMissing] : ""}
+              </p>
+              <PrimaryButton disabled={Boolean(serviceMissing)} onClick={continueFromService}>
+                {returnToConfirm.current && hold ? t.saveChanges : t.continue}
+              </PrimaryButton>
+            </div>
           </section>
         )}
 
@@ -1058,14 +1111,17 @@ export default function BookingFlow() {
               </Field>
               <Field label={t.email} error={fieldErrors.email}>
                 <input className={inputClass} type="email" inputMode="email" autoComplete="email" maxLength={254} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+                {emailLive && <span className="block text-xs text-text-muted dark:text-slate-400 mt-1.5">{t.emailHint}</span>}
               </Field>
               <Field label={t.notes}>
                 <textarea className={`${inputClass} h-24 py-3 resize-none`} maxLength={500} placeholder={t.notesPlaceholder} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
               </Field>
-              <label className="flex items-start gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 cursor-pointer">
-                <input type="checkbox" className="mt-0.5 size-5 accent-primary shrink-0" checked={form.smsConsent} onChange={(e) => setForm({ ...form, smsConsent: e.target.checked })} />
-                <span className="text-sm text-text-main dark:text-slate-200">{t.smsConsent}</span>
-              </label>
+              {textsLive && (
+                <label className="flex items-start gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 cursor-pointer">
+                  <input type="checkbox" className="mt-0.5 size-5 accent-primary shrink-0" checked={form.smsConsent} onChange={(e) => setForm({ ...form, smsConsent: e.target.checked })} />
+                  <span className="text-sm text-text-main dark:text-slate-200">{t.smsConsent}</span>
+                </label>
+              )}
               <SummaryCard t={t} lang={lang} area={area} service={service} consoleId={consoleId} issue={issue} start={hold?.start} />
               <PrimaryButton type="submit">{t.review}</PrimaryButton>
             </form>
@@ -1117,7 +1173,7 @@ export default function BookingFlow() {
               <div className="flex gap-3">
                 <span className="w-14 shrink-0 text-text-muted dark:text-slate-400">{t.what}</span>
                 <span className="font-semibold text-text-main dark:text-white">
-                  {t.services[service]?.label || result.service} · {deviceLabel(t, consoleId) || result.console}
+                  {t.services[service]?.name || result.service} · {deviceLabel(t, consoleId) || result.console}
                 </span>
               </div>
               {priceText(t, service) && (

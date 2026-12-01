@@ -3,6 +3,9 @@ import { articles } from '@/lib/articles';
 
 export const dynamic = 'force-static';
 
+// The booking page is listed only in the live build (booking API, not the beta).
+const BOOKING_LIVE = Boolean(process.env.NEXT_PUBLIC_BOOKING_API) && process.env.NEXT_PUBLIC_BOOKING_BETA !== '1';
+
 export default function sitemap(): MetadataRoute.Sitemap {
     const baseUrl = 'https://we-fix-consoles.com';
 
@@ -19,6 +22,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
             changeFrequency: 'weekly',
             priority: 0.9,
         },
+        ...(BOOKING_LIVE
+            ? [{ url: `${baseUrl}/book`, lastModified: new Date(), changeFrequency: 'monthly' as const, priority: 0.9 }]
+            : []),
         {
             url: `${baseUrl}/blog`,
             lastModified: new Date(),
