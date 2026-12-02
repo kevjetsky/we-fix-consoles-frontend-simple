@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowRight, CalendarCheck, MessageSquare, ShieldCheck, Truck, Banknote, Phone, Cable, Droplets, Sparkles, Facebook, Instagram } from 'lucide-react';
+import { ArrowRight, CalendarCheck, MessageSquare, ShieldCheck, Truck, Banknote, Cable, Droplets, Sparkles, Facebook, Instagram } from 'lucide-react';
 import { ServiceCard } from '@/components/ServiceCard';
 import { GoogleReviewButton } from '@/components/GoogleReviewButton';
 import { getService, formatPrice } from '@/lib/services';
@@ -138,10 +138,18 @@ export default function Home() {
           <div className="bg-gradient-to-br from-primary to-blue-700 rounded-2xl p-6 md:p-12 text-white text-center shadow-lg shadow-blue-500/20">
             <h3 className="text-xl md:text-3xl font-bold mb-2 md:mb-4">PlayStation or Xbox not working?</h3>
             <p className="text-blue-100 text-sm md:text-lg mb-6 md:mb-8 max-w-xl mx-auto">Our experts come straight to your door and diagnose your console on the spot, from HDMI ports to crashing and overheating.</p>
-            <a href="tel:+13466674364" className="group w-full md:w-auto md:px-12 h-12 md:h-14 bg-white text-primary font-bold rounded-xl flex items-center justify-center gap-2 hover:bg-blue-50 transition-colors mx-auto text-base">
-              <Phone className="icon-jump w-5 h-5" />
-              Call for Free Advice
-            </a>
+            {/* Book or text, never a call: the owner can't take calls on jobs. */}
+            {BOOKING_ON ? (
+              <Link href="/book" className="group w-full md:w-auto md:px-12 h-12 md:h-14 bg-white text-primary font-bold rounded-xl flex items-center justify-center gap-2 hover:bg-blue-50 transition-colors mx-auto text-base">
+                <CalendarCheck className="icon-jump w-5 h-5" />
+                Book a Visit
+              </Link>
+            ) : (
+              <a href="sms:+13466674364?body=Hi!%20I'd%20like%20a%20repair%20quote." className="group w-full md:w-auto md:px-12 h-12 md:h-14 bg-white text-primary font-bold rounded-xl flex items-center justify-center gap-2 hover:bg-blue-50 transition-colors mx-auto text-base">
+                <MessageSquare className="icon-jump w-5 h-5" />
+                Text Us for a Quote
+              </a>
+            )}
           </div>
         </section>
       </main>
@@ -160,7 +168,7 @@ export default function Home() {
           </a>
         </div>
         <div className="flex flex-col md:flex-row items-center gap-2 md:gap-6 mb-4 text-sm font-medium text-slate-600 dark:text-slate-400">
-          <a href="tel:+13466674364" className="hover:text-primary transition-colors">+1 (346) 667-4364</a>
+          <a href="sms:+13466674364" className="hover:text-primary transition-colors">Text +1 (346) 667-4364</a>
           <span className="hidden md:inline text-slate-300 dark:text-slate-700">•</span>
           <a href="mailto:support@we-fix-consoles.com" className="hover:text-primary transition-colors">support@we-fix-consoles.com</a>
         </div>
