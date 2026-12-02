@@ -12,6 +12,8 @@ interface ServiceCardProps {
   descriptionHighlight?: boolean;
   descriptionTruncate?: boolean;
   showTax?: boolean;
+  /** "+tax", or the visitor's language. */
+  taxLabel?: string;
   href?: string;
 }
 
@@ -25,6 +27,7 @@ export function ServiceCard({
   descriptionHighlight = false,
   descriptionTruncate = false,
   showTax = true,
+  taxLabel = '+tax',
   href
 }: ServiceCardProps) {
   const content = (
@@ -48,7 +51,7 @@ export function ServiceCard({
             price
           )}
           {showTax && (
-            <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">+tax</span>
+            <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">{taxLabel}</span>
           )}
         </div>
         <span className="text-[10px] text-primary bg-primary/10 px-2 py-0.5 rounded-full mt-1 font-bold">

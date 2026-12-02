@@ -269,11 +269,27 @@ export default function BookingFlow() {
   // Set when the customer taps Edit on the confirm screen: once they have
   // changed the service or the time, they go straight back to confirm.
   const returnToConfirm = useRef(false);
+  // Set when a repair picked on the price list opened this page: after the
+  // address check, the page scrolls past the (already picked) service.
+  const preselected = useRef(false);
 
   // ── setup ──
   useEffect(() => {
     setLang(initialLang());
     captureLead();
+    // A repair picked on the price list arrives as ?service=hdmi, and one
+    // without its own option as ?service=other&issue=USB%20port%20repair.
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const picked = params.get("service");
+      if (picked && SERVICES[picked]) {
+        setService(picked);
+        preselected.current = true;
+        if (SERVICES[picked].describe) setIssue(String(params.get("issue") || "").slice(0, 300));
+      }
+    } catch {
+      // ignore
+    }
     if (!BOOKING_API) {
       setStep("disabled");
       return;
@@ -426,6 +442,10 @@ export default function BookingFlow() {
         setArea({ areaToken: answer.areaToken, address: answer.address });
         track("area_inside");
         go("service");
+        if (preselected.current) {
+          preselected.current = false;
+          setTimeout(() => deviceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 300);
+        }
       } else if (answer.reason === "address_not_found") {
         track("area_not_found");
         setNotice({ tone: "error", text: t.addressNotFound });

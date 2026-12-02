@@ -5,6 +5,7 @@ import './motions.css';
 import { GoogleAnalytics } from '@next/third-parties/google';
 import { MotionObserver } from '@/components/MotionObserver';
 import { allServices } from '@/lib/services';
+import { SERVICE_CITIES } from '@/lib/areas';
 import { LeadCapture } from '@/components/booking/LeadCapture';
 
 // Turns animations on before first paint unless the visitor prefers reduced motion.
@@ -53,12 +54,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     description: 'Mobile console repair service in Houston, TX offering PlayStation 5, PlayStation 4, Xbox Series X/S, and Xbox One repairs directly to your door. Specializing in HDMI port replacements, thermal service, and overheating fixes.',
     telephone: '+1-346-667-4364',
     priceRange: '$$',
-    areaServed: {
-      '@type': 'City',
-      name: 'Houston',
-      addressRegion: 'TX',
-      addressCountry: 'US'
-    },
+    areaServed: SERVICE_CITIES.map((name) => ({ '@type': 'City', name, addressRegion: 'TX', addressCountry: 'US' })),
     makesOffer: allServices.map((offer) => ({
       '@type': 'Offer',
       name: offer.title,
