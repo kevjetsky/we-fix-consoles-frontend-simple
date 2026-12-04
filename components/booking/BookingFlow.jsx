@@ -40,12 +40,14 @@ import {
 
 const STEPS = ["address", "service", "day", "time", "details", "confirm"];
 // Each bookable service: its entry in the site's price list (lib/services) and
-// which devices it is for. Liquid metal is PS5 only; stick drift is controllers only.
+// which devices it is for. Stick drift is controllers only. Liquid metal is PS5
+// only, but any console can overheat: on another console those two problems are
+// booked as the repair without liquid metal (`withoutLiquidMetal`, see repairFor).
 // The list shows them in this order (see the labels in lib/booking/i18n.js).
 const SERVICES = {
   hdmi: { priceId: "hdmi-port", devices: "console" },
-  deep_clean_liquid_metal: { priceId: "deep-clean-liquid-metal", devices: "ps5" },
-  hdmi_liquid_metal: { priceId: "hdmi-liquid-metal", devices: "ps5" },
+  deep_clean_liquid_metal: { priceId: "deep-clean-liquid-metal", devices: "console", withoutLiquidMetal: "deep_clean" },
+  hdmi_liquid_metal: { priceId: "hdmi-liquid-metal", devices: "console", withoutLiquidMetal: "hdmi" },
   deep_clean: { priceId: "deep-clean", devices: "console" },
   stick_drift: { priceId: "stick-drift", devices: "controller" },
   fan_connector: { priceId: "fan-connector", devices: "console" },
@@ -70,6 +72,12 @@ function priceEntry(id) {
   } catch {
     return null;
   }
+}
+
+// The repair that is booked for the problem picked on this console.
+function repairFor(service, consoleId) {
+  const without = SERVICES[service]?.withoutLiquidMetal;
+  return without && consoleId && !DEVICE_IDS.ps5.includes(consoleId) ? without : service;
 }
 
 const servicePrice = (id) => (SERVICES[id]?.describe ? 0 : priceEntry(id)?.price ?? null);
@@ -566,6 +574,9 @@ export default function BookingFlow() {
     requestAnimationFrame(() => deviceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
+  // What is booked: the problem picked, adjusted for the console (no liquid metal off a PS5).
+  const repair = repairFor(service, consoleId);
+
   // What the service step still needs before Continue works, said under it.
   const serviceMissing = !service ? "service" : !consoleId ? "device" : SERVICES[service].describe && issue.trim().length < 3 ? "issue" : "";
 
@@ -658,7 +669,7 @@ export default function BookingFlow() {
           name: form.name.trim(),
           phone: form.phone,
           email: form.email.trim(),
-          service,
+          service: repair,
           console: consoleId,
           issue: SERVICES[service]?.describe ? issue.trim() : "",
           notes: form.notes.trim(),
@@ -671,7 +682,7 @@ export default function BookingFlow() {
       );
       setResult({ ...booked, smsConsent: textsLive && form.smsConsent });
       setHold(null);
-      track("booking_confirmed", { service, console: consoleId });
+      track("booking_confirmed", { service: repair, console: consoleId });
       go("done", { replace: true });
     } catch (error) {
       track("booking_failed", { reason: error instanceof ApiError ? error.code : "unknown" });
@@ -731,9 +742,9 @@ export default function BookingFlow() {
     ? {
         start: result.start,
         end: result.end,
-        title: `We-Fix-Consoles: ${t.services[service]?.name || result.service}`,
+        title: `We-Fix-Consoles: ${t.services[repair]?.name || result.service}`,
         address: result.address,
-        details: `${deviceLabel(t, consoleId) || result.console} - ${t.services[service]?.name || result.service}. ${t.questions} ${BUSINESS_PHONE_PRETTY}. ${t.bookingId} ${result.bookingId}`,
+        details: `${deviceLabel(t, consoleId) || result.console} - ${t.services[repair]?.name || result.service}. ${t.questions} ${BUSINESS_PHONE_PRETTY}. ${t.bookingId} ${result.bookingId}`,
         uid: result.bookingId,
       }
     : null;
@@ -985,6 +996,11 @@ export default function BookingFlow() {
                     </Choice>
                   ))}
                 </div>
+                {repair !== service && (
+                  <p className="mt-3 text-sm text-text-muted dark:text-slate-400" aria-live="polite">
+                    {t.noLiquidMetal(deviceLabel(t, consoleId), t.services[repair].name, servicePrice(repair) ? formatPrice(servicePrice(repair)) : "")}
+                  </p>
+                )}
               </div>
             )}
 
@@ -1142,7 +1158,7 @@ export default function BookingFlow() {
                   <span className="text-sm text-text-main dark:text-slate-200">{t.smsConsent}</span>
                 </label>
               )}
-              <SummaryCard t={t} lang={lang} area={area} service={service} consoleId={consoleId} issue={issue} start={hold?.start} />
+              <SummaryCard t={t} lang={lang} area={area} service={repair} consoleId={consoleId} issue={issue} start={hold?.start} />
               <PrimaryButton type="submit">{t.review}</PrimaryButton>
             </form>
           </section>
@@ -1154,7 +1170,7 @@ export default function BookingFlow() {
               <h1 className="text-2xl font-extrabold text-text-main dark:text-white">{t.confirmTitle}</h1>
               <p className="text-text-muted dark:text-slate-400 mt-1">{t.confirmSub}</p>
             </div>
-            <SummaryCard t={t} lang={lang} area={area} service={service} consoleId={consoleId} issue={issue} start={hold?.start} onEdit={editFromSummary} />
+            <SummaryCard t={t} lang={lang} area={area} service={repair} consoleId={consoleId} issue={issue} start={hold?.start} onEdit={editFromSummary} />
             <div className="rounded-2xl border border-slate-200 dark:border-slate-700 p-4 text-sm space-y-1">
               <div className="font-semibold text-text-main dark:text-white">{form.name}</div>
               <div className="text-text-muted dark:text-slate-400">{form.phone}</div>
@@ -1193,13 +1209,13 @@ export default function BookingFlow() {
               <div className="flex gap-3">
                 <span className="w-14 shrink-0 text-text-muted dark:text-slate-400">{t.what}</span>
                 <span className="font-semibold text-text-main dark:text-white">
-                  {t.services[service]?.name || result.service} · {deviceLabel(t, consoleId) || result.console}
+                  {t.services[repair]?.name || result.service} · {deviceLabel(t, consoleId) || result.console}
                 </span>
               </div>
-              {priceText(t, service) && (
+              {priceText(t, repair) && (
                 <div className="flex gap-3">
                   <span className="w-14 shrink-0 text-text-muted dark:text-slate-400">{t.price}</span>
-                  <span className="font-semibold text-text-main dark:text-white">{priceText(t, service)}</span>
+                  <span className="font-semibold text-text-main dark:text-white">{priceText(t, repair)}</span>
                 </div>
               )}
               <div className="flex gap-3">
