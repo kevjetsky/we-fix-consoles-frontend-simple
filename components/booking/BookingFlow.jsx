@@ -270,6 +270,13 @@ export default function BookingFlow() {
   const suggestRound = useRef(0);
   // The text a picked suggestion put in the box, so it is not looked up again.
   const pickedText = useRef("");
+  // One address search, from the first letter typed to the address checked:
+  // Google bills its suggestions and the final lookup together by this token.
+  const placesSession = useRef("");
+  const sessionToken = () => {
+    if (!placesSession.current) placesSession.current = uuid();
+    return placesSession.current;
+  };
   const holdRef = useRef(null);
   holdRef.current = hold;
   const areaRef = useRef(null);
@@ -445,7 +452,11 @@ export default function BookingFlow() {
     setSuggestOpen(false);
     try {
       const token = await turnstileToken(turnstileBox.current).catch(() => "");
-      const answer = await api.checkArea({ address: text, turnstileToken: token });
+      // A suggestion picked from the list is looked up by its id, so the exact
+      // address (apartment included) is the one checked.
+      const picked = choice?.placeId ? { placeId: choice.placeId, sessionToken: placesSession.current } : {};
+      placesSession.current = "";
+      const answer = await api.checkArea({ address: text, turnstileToken: token, utm: readLead(), ...picked });
       if (answer.inside) {
         setArea({ areaToken: answer.areaToken, address: answer.address });
         track("area_inside");
@@ -470,8 +481,9 @@ export default function BookingFlow() {
     }
   }
 
-  // Address suggestions as the customer types: the exact address (Census) and
-  // street names (OpenStreetMap), both free, through the booking API.
+  // Address suggestions as the customer types, through the booking API: real
+  // addresses from Google (or, if Google can't answer, the free Census exact
+  // match and OpenStreetMap street names).
   useEffect(() => {
     const query = addressText.trim();
     if (step !== "address" || query.length < 4 || query === pickedText.current) {
@@ -481,8 +493,8 @@ export default function BookingFlow() {
     const round = ++suggestRound.current;
     const handle = setTimeout(async () => {
       try {
-        const found = await api.suggest(query);
-        if (suggestRound.current === round) setSuggestions({ exact: found.exact || null, streets: found.streets || [] });
+        const found = await api.suggest(query, sessionToken());
+        if (suggestRound.current === round) setSuggestions({ exact: found.exact || null, streets: found.streets || [], provider: found.provider || "" });
       } catch {
         // Suggestions are only a typing aid; the typed address still works.
       }
@@ -544,7 +556,7 @@ export default function BookingFlow() {
     pickedText.current = street.label;
     setAddressText(street.label);
     if (street.hasNumber) {
-      submitAddress({ text: street.label });
+      submitAddress({ text: street.label, placeId: street.placeId });
       return;
     }
     // A street with no house number cannot be placed: ask for the number.
@@ -871,12 +883,12 @@ export default function BookingFlow() {
                     aria-describedby="address-hint"
                   />
                   {listShown && (
-                    <ul id="address-suggestions" role="listbox" className="absolute z-30 left-0 right-0 mt-1 max-h-80 overflow-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl p-1">
+                    <ul id="address-suggestions" role="listbox" className="absolute z-30 left-0 right-0 mt-1 max-h-96 overflow-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl p-1">
                       {options.map((option, index) => {
                         const exact = option.kind === "exact";
                         const active = index === activeOption;
                         return (
-                          <li key={exact ? "exact" : option.item.label} id={`address-option-${index}`} role="option" aria-selected={active}>
+                          <li key={exact ? "exact" : option.item.placeId || option.item.label} id={`address-option-${index}`} role="option" aria-selected={active}>
                             <button
                               type="button"
                               tabIndex={-1}
@@ -897,6 +909,11 @@ export default function BookingFlow() {
                           </li>
                         );
                       })}
+                      {suggestions.provider === "google" && (
+                        <li role="presentation" className="px-3 pt-1 pb-1.5 text-right text-[11px] font-medium text-slate-400">
+                          Google Maps
+                        </li>
+                      )}
                     </ul>
                   )}
                 </div>
