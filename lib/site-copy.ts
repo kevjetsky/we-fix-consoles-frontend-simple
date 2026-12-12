@@ -67,7 +67,7 @@ const en = {
     },
     {
       q: 'Can I change or cancel my visit?',
-      a: 'Yes. Your confirmation email has a link to cancel, and for changes you can text us at (346) 667-4364.',
+      a: 'Yes. Your confirmation email has buttons to change your time or cancel. You can also text us at (346) 667-4364.',
     },
   ],
   blogTitle: 'Level Up Your Console Knowledge',
@@ -78,7 +78,7 @@ const en = {
     'Our experts come straight to your door and diagnose your console on the spot, from HDMI ports to crashing and overheating.',
   ctaBook: 'Book a Visit',
   ctaText2: 'Text Us for a Quote',
-  footerText: 'Text +1 (346) 667-4364',
+  footerText: 'Text (346) 667-4364',
   rights: 'All rights reserved.',
   // Services page
   servicesTitle: 'Repair Services',
@@ -158,7 +158,7 @@ const es: SiteCopy = {
     },
     {
       q: '¿Puedo cambiar o cancelar mi cita?',
-      a: 'Sí. Su correo de confirmación trae un enlace para cancelar, y para cambios puede escribirnos al (346) 667-4364.',
+      a: 'Sí. Su correo de confirmación trae botones para cambiar su horario o cancelar. También puede escribirnos al (346) 667-4364.',
     },
   ],
   blogTitle: 'Aprenda más sobre su consola',
@@ -169,7 +169,7 @@ const es: SiteCopy = {
     'Nuestros técnicos van directo a su puerta y revisan su consola ahí mismo: desde puertos HDMI hasta fallas y sobrecalentamiento.',
   ctaBook: 'Reservar una visita',
   ctaText2: 'Cotizar por mensaje',
-  footerText: 'Mensaje al +1 (346) 667-4364',
+  footerText: 'Mensaje al (346) 667-4364',
   rights: 'Todos los derechos reservados.',
   servicesTitle: 'Servicios de reparación',
   servicesIntro:

@@ -186,6 +186,11 @@ export default function CancelBooking() {
                 <Link href="/" className="block text-center text-primary font-semibold">
                   {c.keep}
                 </Link>
+                {booking.canChange && (
+                  <Link href={`/book/change#t=${token}`} className="block text-center text-sm text-text-muted dark:text-slate-400 font-semibold underline">
+                    {c.changeInstead}
+                  </Link>
+                )}
               </>
             ) : (
               <>
