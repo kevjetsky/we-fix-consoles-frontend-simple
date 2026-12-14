@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   ArrowLeft,
   BadgeCheck,
@@ -37,6 +38,12 @@ import {
   turnstileToken,
   uuid,
 } from "@/lib/booking/api";
+
+// The service-area map loads only when someone lands on the "not in this area" screen.
+const ServiceAreaMap = dynamic(() => import("./ServiceAreaMap"), {
+  ssr: false,
+  loading: () => <div className="mb-8 h-60 rounded-2xl bg-slate-100 dark:bg-slate-800" />,
+});
 
 const STEPS = ["address", "service", "day", "time", "details", "confirm"];
 // Each bookable service: its entry in the site's price list (lib/services) and
@@ -242,7 +249,8 @@ export default function BookingFlow() {
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [activeOption, setActiveOption] = useState(-1);
   const [area, setArea] = useState(null);
-  // { zip, city } of an address we don't serve, for the "not in this area" screen.
+  // { zip, city, near } of an address we don't serve, for the "not in this area"
+  // screen (near: roughly where it is, for the pin on the map).
   const [outside, setOutside] = useState(null);
   // Customer confirmation emails (with the cancel link) are switched on.
   const [emailLive, setEmailLive] = useState(false);
@@ -470,7 +478,7 @@ export default function BookingFlow() {
         setNotice({ tone: "error", text: t.addressNotFound });
       } else {
         track("area_outside", { reason: answer.reason, zip: answer.zip || "" });
-        setOutside({ zip: answer.zip || "", city: answer.city || "" });
+        setOutside({ zip: answer.zip || "", city: answer.city || "", near: answer.near || null });
         go("outside");
       }
     } catch (error) {
@@ -948,7 +956,8 @@ export default function BookingFlow() {
               <MapPin className="w-8 h-8" />
             </div>
             <h1 className="text-2xl font-extrabold text-text-main dark:text-white mb-2">{t.outsideTitle}</h1>
-            <p className="text-text-muted dark:text-slate-400 mb-8">{t.outsideWhere(outside?.zip, outside?.city)}</p>
+            <p className="text-text-muted dark:text-slate-400 mb-6">{t.outsideWhere(outside?.zip, outside?.city)}</p>
+            <ServiceAreaMap near={outside?.near} t={t} />
             <PrimaryButton onClick={tryAnotherAddress}>{t.tryAnother}</PrimaryButton>
             <a href={SMS_LINK} className="mt-6 inline-flex items-center gap-2 text-primary font-semibold">
               <MessageSquare className="w-4 h-4" />
