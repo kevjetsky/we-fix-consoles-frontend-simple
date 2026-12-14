@@ -8,6 +8,7 @@
     "build:beta": "NEXT_PUBLIC_BOOKING_BETA=1 NEXT_PUBLIC_BOOKING_API=https://booking-beta-dot-kpital-os.uc.r.appspot.com/api/public/booking NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000BB next build",
     "build:prod": "NEXT_PUBLIC_BOOKING_API=https://api.kpitaltech.com/api/public/booking NEXT_PUBLIC_TURNSTILE_SITE_KEY=0x4AAAAAAGbuW3uj2VyhSTq5 next build",
     "start": "next start -H 0.0.0.0 -p ${PORT:-8080}",
+    "deploy": "npm run build:prod && npx wrangler pages deploy out --project-name=we-fix-consoles --branch=main --commit-hash=$(git rev-parse HEAD)",
     "lint": "eslint .",
     "clean": "next clean"
   },

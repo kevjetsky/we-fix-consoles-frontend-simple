@@ -1,0 +1,71 @@
+# Publishes we-fix-consoles.com (Cloudflare Pages project "we-fix-consoles")
+# on every push to main, so a push is all it takes to go live.
+#
+# Needs one repository secret: CLOUDFLARE_API_TOKEN, a Cloudflare API token
+# with "Cloudflare Pages: Edit" on the account. Until it is set, this still
+# builds the site (so a broken build shows up as a red check) and skips the
+# upload with a warning.
+
+name: Publish website
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: publish-website
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    env:
+      HAS_CLOUDFLARE_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build the production site
+        run: npm run build:prod
+
+      - name: Check the build talks to the live booking server
+        run: |
+          grep -rqs "https://api.kpitaltech.com/api/public/booking" out/_next/static/chunks \
+            || { echo "::error::The build does not point at the live booking server."; exit 1; }
+          if grep -rqsE "localhost:[0-9]+" out/_next/static/chunks; then
+            echo "::error::The build points at a localhost address."; exit 1
+          fi
+
+      - name: Publish to Cloudflare Pages
+        if: env.HAS_CLOUDFLARE_TOKEN == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: 34b379f4400d53f2d4025e8b3bae72b2
+          wranglerVersion: "4"
+          command: pages deploy out --project-name=we-fix-consoles --branch=main --commit-hash=${{ github.sha }}
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Skipped publishing
+        if: env.HAS_CLOUDFLARE_TOKEN != 'true'
+        run: echo "::warning::Built OK but not published. Add the CLOUDFLARE_API_TOKEN secret to publish on push."
