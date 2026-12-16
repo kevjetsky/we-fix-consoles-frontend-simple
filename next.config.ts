@@ -1,26 +1,10 @@
 import type { NextConfig } from 'next';
 
+// A static export (out/), published to Cloudflare Pages. Security headers are in public/_headers.
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  typescript: {
-    ignoreBuildErrors: true,
-  },
   images: {
     unoptimized: true,
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: 'picsum.photos',
-        port: '',
-        pathname: '/**',
-      },
-      {
-        protocol: 'https',
-        hostname: 'lh3.googleusercontent.com',
-        port: '',
-        pathname: '/**',
-      },
-    ],
   },
   output: 'export',
   turbopack: {}, // Required: explicitly declare turbopack to avoid conflict with any webpack remnants
