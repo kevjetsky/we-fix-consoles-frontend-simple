@@ -19,6 +19,8 @@ import {
   Wrench,
 } from "lucide-react";
 import { formatPrice, getService } from "@/lib/services";
+import { addOnsFor, extraLine, extrasTotal, pickedList } from "@/lib/booking/addOns";
+import ExtrasStep from "./ExtrasStep";
 import { STRINGS, dayText, houstonToday, longDateText, longDayText, monthDayText, windowText } from "@/lib/booking/i18n";
 import {
   ApiError,
@@ -45,7 +47,9 @@ const ServiceAreaMap = dynamic(() => import("./ServiceAreaMap"), {
   loading: () => <div className="mb-8 h-60 rounded-2xl bg-slate-100 dark:bg-slate-800" />,
 });
 
-const STEPS = ["address", "service", "day", "time", "details", "confirm"];
+// "extras" (While we're there) shows only when the repair has extras to offer.
+const ALL_STEPS = ["address", "service", "extras", "day", "time", "details", "confirm"];
+const STEPS_WITHOUT_EXTRAS = ALL_STEPS.filter((step) => step !== "extras");
 // Each bookable service: its entry in the site's price list (lib/services) and
 // which devices it is for. Stick drift is controllers only. Liquid metal is PS5
 // only, but any console can overheat: on another console those two problems are
@@ -205,13 +209,26 @@ function priceText(t, service) {
   return price ? t.priceFrom(formatPrice(price)) : "";
 }
 
-function SummaryCard({ t, lang, area, service, consoleId, issue, start, onEdit }) {
+// The price with the extras added: "from $129.99 + tax", or the plain price
+// without extras.
+function totalText(t, service, extras) {
+  const added = extrasTotal(extras || []);
+  if (!service || added === 0) return priceText(t, service);
+  if (SERVICES[service]?.describe) return `${t.freeDiagnostic} + ${t.plusTax(formatPrice(added))}`;
+  const price = servicePrice(service);
+  return price ? t.priceFrom(t.plusTax(formatPrice(Math.round((price + added) * 100) / 100))) : "";
+}
+
+const extrasText = (t, extras) => (extras || []).map((item) => extraLine(t, item)).join("\n");
+
+function SummaryCard({ t, lang, area, service, consoleId, issue, start, extras, onEdit }) {
   const what = service ? `${t.services[service].name} · ${deviceLabel(t, consoleId)}${SERVICES[service]?.describe && issue.trim() ? `\n"${issue.trim()}"` : ""}` : "";
-  const price = priceText(t, service);
+  const price = totalText(t, service, extras);
   const rows = [
     start && [t.when, `${longDayText(start, lang)}, ${windowText(start, endOf(start), t)}`, "time"],
     area && [t.where, area.address, "address"],
     service && [t.what, what, "service"],
+    extras?.length > 0 && [t.extras.label, extrasText(t, extras), "extras"],
     price && [t.price, price, null],
   ].filter(Boolean);
   return (
@@ -260,6 +277,8 @@ export default function BookingFlow() {
   const [service, setService] = useState("");
   const [consoleId, setConsoleId] = useState("");
   const [issue, setIssue] = useState("");
+  // The extras picked on the "While we're there" step: { liquid_metal: 1, controller_drift: 2 }.
+  const [picked, setPicked] = useState({});
   const [days, setDays] = useState(null);
   const [date, setDate] = useState("");
   const [slots, setSlots] = useState(null);
@@ -596,13 +615,34 @@ export default function BookingFlow() {
 
   // What is booked: the problem picked, adjusted for the console (no liquid metal off a PS5).
   const repair = repairFor(service, consoleId);
+  // The extras offered with that repair, and the ones picked.
+  const offered = useMemo(() => (repair && consoleId ? addOnsFor(repair, consoleId) : []), [repair, consoleId]);
+  const extras = useMemo(() => pickedList(picked, offered), [picked, offered]);
+  // Counted as soon as the problem is picked (before the device), so the step
+  // count does not jump: until then, the extras step is assumed.
+  const STEPS = !service || addOnsFor(repair, consoleId).length > 0 ? ALL_STEPS : STEPS_WITHOUT_EXTRAS;
 
   // What the service step still needs before Continue works, said under it.
   const serviceMissing = !service ? "service" : !consoleId ? "device" : SERVICES[service].describe && issue.trim().length < 3 ? "issue" : "";
 
-  // Service picked: back to confirm when editing a booking in progress (the
-  // service does not change which times fit), otherwise on to the days.
+  // Service picked: on to the extras when this repair has some. Then back to
+  // confirm when editing a booking in progress (the service does not change
+  // which times fit), otherwise on to the days.
   function continueFromService() {
+    if (offered.length > 0) {
+      track("extras_shown", { service: repair, offered: offered.join(",") });
+      go("extras");
+      return;
+    }
+    continueFromExtras();
+  }
+
+  function pickExtra(id, qty) {
+    setPicked((current) => ({ ...current, [id]: qty }));
+    if (qty > 0 && !picked[id]) track("extra_added", { id, service: repair });
+  }
+
+  function continueFromExtras() {
     if (returnToConfirm.current && holdLive()) {
       returnToConfirm.current = false;
       go("confirm");
@@ -691,6 +731,7 @@ export default function BookingFlow() {
           email: form.email.trim(),
           service: repair,
           console: consoleId,
+          addOns: extras,
           issue: SERVICES[service]?.describe ? issue.trim() : "",
           notes: form.notes.trim(),
           smsConsent: textsLive && form.smsConsent,
@@ -702,7 +743,7 @@ export default function BookingFlow() {
       );
       setResult({ ...booked, smsConsent: textsLive && form.smsConsent });
       setHold(null);
-      track("booking_confirmed", { service: repair, console: consoleId });
+      track("booking_confirmed", { service: repair, console: consoleId, extras: extras.map((item) => `${item.id}x${item.qty}`).join(",") });
       go("done", { replace: true });
     } catch (error) {
       track("booking_failed", { reason: error instanceof ApiError ? error.code : "unknown" });
@@ -732,6 +773,7 @@ export default function BookingFlow() {
     }
     returnToConfirm.current = true;
     if (target === "service") go("service");
+    else if (target === "extras") go("extras");
     else {
       go("time");
       loadSlots(date);
@@ -739,7 +781,7 @@ export default function BookingFlow() {
   }
 
   function back() {
-    if (returnToConfirm.current && holdLive() && (step === "service" || step === "time" || step === "day")) {
+    if (returnToConfirm.current && holdLive() && ["service", "extras", "time", "day"].includes(step)) {
       returnToConfirm.current = false;
       go("confirm");
       return;
@@ -1053,6 +1095,13 @@ export default function BookingFlow() {
           </section>
         )}
 
+        {step === "extras" && (
+          <section className="space-y-6">
+            <ExtrasStep t={t} offered={offered} picked={picked} onPick={pickExtra} basePrice={servicePrice(repair)} />
+            <PrimaryButton onClick={continueFromExtras}>{returnToConfirm.current && hold ? t.saveChanges : extras.length > 0 ? t.continue : t.extras.skip}</PrimaryButton>
+          </section>
+        )}
+
         {step === "day" && (
           <section>
             <h1 className="text-2xl font-extrabold text-text-main dark:text-white mb-4">{t.dayTitle}</h1>
@@ -1184,7 +1233,7 @@ export default function BookingFlow() {
                   <span className="text-sm text-text-main dark:text-slate-200">{t.smsConsent}</span>
                 </label>
               )}
-              <SummaryCard t={t} lang={lang} area={area} service={repair} consoleId={consoleId} issue={issue} start={hold?.start} />
+              <SummaryCard t={t} lang={lang} area={area} service={repair} consoleId={consoleId} issue={issue} start={hold?.start} extras={extras} />
               <PrimaryButton type="submit">{t.review}</PrimaryButton>
             </form>
           </section>
@@ -1196,7 +1245,7 @@ export default function BookingFlow() {
               <h1 className="text-2xl font-extrabold text-text-main dark:text-white">{t.confirmTitle}</h1>
               <p className="text-text-muted dark:text-slate-400 mt-1">{t.confirmSub}</p>
             </div>
-            <SummaryCard t={t} lang={lang} area={area} service={repair} consoleId={consoleId} issue={issue} start={hold?.start} onEdit={editFromSummary} />
+            <SummaryCard t={t} lang={lang} area={area} service={repair} consoleId={consoleId} issue={issue} start={hold?.start} extras={extras} onEdit={editFromSummary} />
             <div className="rounded-2xl border border-slate-200 dark:border-slate-700 p-4 text-sm space-y-1">
               <div className="font-semibold text-text-main dark:text-white">{form.name}</div>
               <div className="text-text-muted dark:text-slate-400">{form.phone}</div>
@@ -1238,10 +1287,16 @@ export default function BookingFlow() {
                   {t.services[repair]?.name || result.service} · {deviceLabel(t, consoleId) || result.console}
                 </span>
               </div>
-              {priceText(t, repair) && (
+              {result.addOns?.length > 0 && (
+                <div className="flex gap-3">
+                  <span className="w-14 shrink-0 text-text-muted dark:text-slate-400">{t.extras.label}</span>
+                  <span className="font-semibold text-text-main dark:text-white whitespace-pre-line">{extrasText(t, result.addOns)}</span>
+                </div>
+              )}
+              {totalText(t, repair, result.addOns) && (
                 <div className="flex gap-3">
                   <span className="w-14 shrink-0 text-text-muted dark:text-slate-400">{t.price}</span>
-                  <span className="font-semibold text-text-main dark:text-white">{priceText(t, repair)}</span>
+                  <span className="font-semibold text-text-main dark:text-white">{totalText(t, repair, result.addOns)}</span>
                 </div>
               )}
               <div className="flex gap-3">
