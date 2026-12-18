@@ -19,7 +19,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { formatPrice, getService } from "@/lib/services";
-import { addOnsFor, extraLine, extrasTotal, pickedList } from "@/lib/booking/addOns";
+import { addOnsFor, extraLine, extrasSavings, extrasTotal, pickedList } from "@/lib/booking/addOns";
 import ExtrasStep from "./ExtrasStep";
 import { STRINGS, dayText, houstonToday, longDateText, longDayText, monthDayText, windowText } from "@/lib/booking/i18n";
 import {
@@ -247,6 +247,9 @@ function SummaryCard({ t, lang, area, service, consoleId, issue, start, extras, 
           </div>
         ))}
       </dl>
+      {extras?.length > 0 && extrasSavings(extras) > 0 && (
+        <div className="mt-3 rounded-xl bg-green-600 px-3 py-2 text-center text-lg font-extrabold text-white">{t.extras.youSave(formatPrice(extrasSavings(extras)))}</div>
+      )}
     </div>
   );
 }
@@ -1298,6 +1301,9 @@ export default function BookingFlow() {
                   <span className="w-14 shrink-0 text-text-muted dark:text-slate-400">{t.price}</span>
                   <span className="font-semibold text-text-main dark:text-white">{totalText(t, repair, result.addOns)}</span>
                 </div>
+              )}
+              {result.addOns?.length > 0 && extrasSavings(result.addOns) > 0 && (
+                <div className="rounded-xl bg-green-600 px-3 py-2 text-center text-lg font-extrabold text-white">{t.extras.youSave(formatPrice(extrasSavings(result.addOns)))}</div>
               )}
               <div className="flex gap-3">
                 <span className="w-14 shrink-0 text-text-muted dark:text-slate-400">{t.bookingId}</span>
