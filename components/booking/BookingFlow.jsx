@@ -19,7 +19,9 @@ import {
   Wrench,
 } from "lucide-react";
 import { formatPrice, getService } from "@/lib/services";
-import { addOnsFor, extraLine, extrasSavings, extrasTotal, pickedList } from "@/lib/booking/addOns";
+import { addOnsFor, extraLine, extrasTotal, pickedList } from "@/lib/booking/addOns";
+import { packagesOffered, visitSavings } from "@/lib/booking/packages";
+import PackagePicker from "./PackagePicker";
 import ExtrasStep from "./ExtrasStep";
 import { STRINGS, dayText, houstonToday, longDateText, longDayText, monthDayText, windowText } from "@/lib/booking/i18n";
 import {
@@ -63,8 +65,10 @@ const SERVICES = {
   stick_drift: { priceId: "stick-drift", devices: "controller" },
   fan_connector: { priceId: "fan-connector", devices: "console" },
   other: { priceId: null, devices: "console", describe: true },
+  // Picked from the HDMI packages on a PS5 (PackagePicker), not from the list.
+  hdmi_deep_clean_liquid_metal: { priceId: "hdmi-deep-clean-liquid-metal", devices: "ps5", packageOnly: true },
 };
-const SERVICE_IDS = Object.keys(SERVICES);
+const SERVICE_IDS = Object.keys(SERVICES).filter((id) => !SERVICES[id].packageOnly);
 const DEVICE_IDS = {
   console: ["ps5", "ps5_slim", "ps5_pro", "xbox_series_x", "xbox_series_s", "ps4", "xbox_one", "other"],
   ps5: ["ps5", "ps5_slim", "ps5_pro"],
@@ -247,8 +251,8 @@ function SummaryCard({ t, lang, area, service, consoleId, issue, start, extras, 
           </div>
         ))}
       </dl>
-      {extras?.length > 0 && extrasSavings(extras) > 0 && (
-        <div className="mt-3 rounded-xl bg-green-600 px-3 py-2 text-center text-lg font-extrabold text-white">{t.extras.youSave(formatPrice(extrasSavings(extras)))}</div>
+      {visitSavings(service, extras) > 0 && (
+        <div className="mt-3 rounded-xl bg-green-600 px-3 py-2 text-center text-lg font-extrabold text-white">{t.extras.youSave(formatPrice(visitSavings(service, extras)))}</div>
       )}
     </div>
   );
@@ -280,6 +284,8 @@ export default function BookingFlow() {
   const [service, setService] = useState("");
   const [consoleId, setConsoleId] = useState("");
   const [issue, setIssue] = useState("");
+  // The HDMI package picked on a PS5 ("" until one is tapped: the problem's own repair).
+  const [pkg, setPkg] = useState("");
   // The extras picked on the "While we're there" step: { liquid_metal: 1, controller_drift: 2 }.
   const [picked, setPicked] = useState({});
   const [days, setDays] = useState(null);
@@ -296,6 +302,7 @@ export default function BookingFlow() {
   const topRef = useRef(null);
   const addressInput = useRef(null);
   const deviceRef = useRef(null);
+  const packagesRef = useRef(null);
   // Each keystroke starts a new suggestion round; older answers are dropped.
   const suggestRound = useRef(0);
   // The text a picked suggestion put in the box, so it is not looked up again.
@@ -327,7 +334,12 @@ export default function BookingFlow() {
     try {
       const params = new URLSearchParams(window.location.search);
       const picked = params.get("service");
-      if (picked && SERVICES[picked]) {
+      if (picked && SERVICES[picked]?.packageOnly) {
+        // A package from the price list: the HDMI problem, with that package picked.
+        setService("hdmi");
+        setPkg(picked);
+        preselected.current = true;
+      } else if (picked && SERVICES[picked]) {
         setService(picked);
         preselected.current = true;
         if (SERVICES[picked].describe) setIssue(String(params.get("issue") || "").slice(0, 300));
@@ -612,12 +624,25 @@ export default function BookingFlow() {
 
   function chooseService(id) {
     setService(id);
+    setPkg("");
     if (!DEVICE_IDS[SERVICES[id].devices].includes(consoleId)) setConsoleId("");
     requestAnimationFrame(() => deviceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
-  // What is booked: the problem picked, adjusted for the console (no liquid metal off a PS5).
-  const repair = repairFor(service, consoleId);
+  function chooseDevice(id) {
+    setConsoleId(id);
+    if (packagesOffered(service, id)) requestAnimationFrame(() => packagesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
+
+  function pickPackage(id) {
+    setPkg(id);
+    track("package_picked", { id });
+  }
+
+  // What is booked: the problem picked, adjusted for the console (no liquid metal
+  // off a PS5), or the HDMI package picked on a PS5.
+  const consoleRepair = repairFor(service, consoleId);
+  const repair = pkg && packagesOffered(service, consoleId) ? pkg : consoleRepair;
   // The extras offered with that repair, and the ones picked.
   const offered = useMemo(() => (repair && consoleId ? addOnsFor(repair, consoleId) : []), [repair, consoleId]);
   const extras = useMemo(() => pickedList(picked, offered), [picked, offered]);
@@ -1062,16 +1087,22 @@ export default function BookingFlow() {
                 <h2 className="text-lg font-bold text-text-main dark:text-white mb-3">{t.deviceTitle[SERVICES[service].devices]}</h2>
                 <div className="grid grid-cols-2 gap-2.5">
                   {DEVICE_IDS[SERVICES[service].devices].map((id) => (
-                    <Choice key={id} selected={consoleId === id} onClick={() => setConsoleId(id)} className="p-3.5 font-semibold text-sm text-text-main dark:text-white">
+                    <Choice key={id} selected={consoleId === id} onClick={() => chooseDevice(id)} className="p-3.5 font-semibold text-sm text-text-main dark:text-white">
                       {deviceLabel(t, id)}
                     </Choice>
                   ))}
                 </div>
-                {repair !== service && (
+                {consoleRepair !== service && (
                   <p className="mt-3 text-sm text-text-muted dark:text-slate-400" aria-live="polite">
                     {t.noLiquidMetal(deviceLabel(t, consoleId), t.services[repair].name, servicePrice(repair) ? formatPrice(servicePrice(repair)) : "")}
                   </p>
                 )}
+              </div>
+            )}
+
+            {packagesOffered(service, consoleId) && (
+              <div ref={packagesRef} className="scroll-mt-24">
+                <PackagePicker t={t} picked={repair} onPick={pickPackage} />
               </div>
             )}
 
@@ -1100,7 +1131,7 @@ export default function BookingFlow() {
 
         {step === "extras" && (
           <section className="space-y-6">
-            <ExtrasStep t={t} offered={offered} picked={picked} onPick={pickExtra} basePrice={servicePrice(repair)} />
+            <ExtrasStep t={t} offered={offered} picked={picked} onPick={pickExtra} basePrice={servicePrice(repair)} baseSaving={visitSavings(repair, [])} />
             <PrimaryButton onClick={continueFromExtras}>{returnToConfirm.current && hold ? t.saveChanges : extras.length > 0 ? t.continue : t.extras.skip}</PrimaryButton>
           </section>
         )}
@@ -1302,8 +1333,8 @@ export default function BookingFlow() {
                   <span className="font-semibold text-text-main dark:text-white">{totalText(t, repair, result.addOns)}</span>
                 </div>
               )}
-              {result.addOns?.length > 0 && extrasSavings(result.addOns) > 0 && (
-                <div className="rounded-xl bg-green-600 px-3 py-2 text-center text-lg font-extrabold text-white">{t.extras.youSave(formatPrice(extrasSavings(result.addOns)))}</div>
+              {visitSavings(repair, result.addOns) > 0 && (
+                <div className="rounded-xl bg-green-600 px-3 py-2 text-center text-lg font-extrabold text-white">{t.extras.youSave(formatPrice(visitSavings(repair, result.addOns)))}</div>
               )}
               <div className="flex gap-3">
                 <span className="w-14 shrink-0 text-text-muted dark:text-slate-400">{t.bookingId}</span>

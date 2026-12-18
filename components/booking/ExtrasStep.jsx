@@ -79,7 +79,7 @@ function ExtraCard({ t, id, qty, onChange }) {
         }`}
       >
         {added ? <Check className="w-5 h-5" strokeWidth={3} /> : <Plus className="w-5 h-5" />}
-        {added ? t.extras.added : t.extras.add}
+        {added ? t.extras.added : t.extras.add(formatPrice(addOn.price))}
       </button>
       {added && perUnit && <Stepper t={t} qty={qty} max={addOn.maxQty} onChange={onChange} />}
     </div>
@@ -98,8 +98,9 @@ function SavingsBox({ t, savings, total, className = "" }) {
 }
 
 // offered: the extras for this repair; picked: { id: qty }; basePrice: the
-// repair's "from" price (null when it has none, like the free diagnostic).
-export default function ExtrasStep({ t, offered, picked, onPick, basePrice }) {
+// repair's "from" price (null when it has none, like the free diagnostic);
+// baseSaving: what the repair itself saves (an HDMI package), added to "You save".
+export default function ExtrasStep({ t, offered, picked, onPick, basePrice, baseSaving = 0 }) {
   const list = pickedList(picked, offered);
   const total = (basePrice || 0) + extrasTotal(list);
   return (
@@ -111,7 +112,7 @@ export default function ExtrasStep({ t, offered, picked, onPick, basePrice }) {
           <ExtraCard key={id} t={t} id={id} qty={picked[id] || 0} onChange={(qty) => onPick(id, qty)} />
         ))}
       </div>
-      {list.length > 0 && <SavingsBox t={t} savings={extrasSavings(list)} total={total} className="mt-5" />}
+      {list.length > 0 && <SavingsBox t={t} savings={Math.round((baseSaving + extrasSavings(list)) * 100) / 100} total={total} className="mt-5" />}
     </div>
   );
 }

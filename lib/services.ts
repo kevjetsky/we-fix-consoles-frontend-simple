@@ -328,7 +328,7 @@ const BOOKING_OPTION: Record<string, string> = {
   'deep-clean': 'deep_clean',
   'deep-clean-liquid-metal': 'deep_clean_liquid_metal',
   'hdmi-liquid-metal': 'hdmi_liquid_metal',
-  'hdmi-deep-clean-liquid-metal': 'other',
+  'hdmi-deep-clean-liquid-metal': 'hdmi_deep_clean_liquid_metal',
   'stick-drift': 'stick_drift',
 };
 
